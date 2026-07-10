@@ -582,9 +582,31 @@ async function renderAdvisor(){
     </div>
   </div>`;
 
-  // ---- Add SIP on behalf of user ----
+  // ---- Existing SIPs for this investor ----
+  html += `<div class="mf-card" style="overflow-x:auto">
+    <h2 style="font-size:14px;margin:0 0 10px">2 &middot; Existing SIPs for ${esc(sel.name||sel.email)}</h2>
+    ${(sel.sips||[]).length === 0 ? `<div class="mf-sub" style="margin:0">No SIPs recorded for this investor yet — add one below.</div>` : `
+    <table class="mf-table"><thead><tr>
+      <th>Fund</th><th>Type</th><th>Frequency</th><th>Amount</th><th>Start</th><th>NAV</th><th>Units</th><th>Folio</th><th></th>
+    </tr></thead><tbody>
+    ${(sel.sips||[]).map(s => `<tr>
+      <td>${esc(s.fundName)}</td>
+      <td>${esc(s.schemeType||'')}</td>
+      <td>${esc(s.frequency||'')}</td>
+      <td class="num">₹${Number(s.amount||0).toLocaleString('en-IN')}</td>
+      <td class="num">${s.startDate?fmtDate(new Date(s.startDate)):'—'}</td>
+      <td class="num">₹${Number(s.nav||0).toFixed(2)}</td>
+      <td class="num">${Number(s.units||0).toFixed(3)}</td>
+      <td class="num">${esc(s.folio||'—')}</td>
+      <td style="white-space:nowrap"><button class="mf-btn ghost sm" data-sip-edit="${esc(s.id)}">Edit</button> <button class="mf-btn ghost sm" data-sip-del="${esc(s.id)}">Delete</button></td>
+    </tr>`).join('')}
+    </tbody></table>`}
+  </div>`;
+
+  // ---- Add / edit a SIP on behalf of user ----
   html += `<div class="mf-card">
-    <h2 style="font-size:14px;margin:0 0 10px">2 &middot; Add a SIP for ${esc(sel.name||sel.email)}</h2>
+    <h2 style="font-size:14px;margin:0 0 10px" id="adminSipFormTitle">3 &middot; Add a SIP for ${esc(sel.name||sel.email)}</h2>
+    <input type="hidden" id="admin-sip-editing-id" value="">
     <div class="mf-row">
       <div class="mf-field" style="flex:2;min-width:220px;position:relative">
         <label>Mutual fund name</label>
@@ -605,13 +627,16 @@ async function renderAdvisor(){
       <div class="mf-field"><label>Folio number</label><input id="admin-sip-folio"></div>
       <div class="mf-field"><label>Total invested till date (₹)</label><input id="admin-sip-invested" type="number" min="0"></div>
     </div>
-    <button class="mf-btn gold" id="btnAdminAddSip">Add SIP for this investor</button>
+    <div style="display:flex;gap:8px;align-items:center">
+      <button class="mf-btn gold" id="btnAdminAddSip">Add SIP for this investor</button>
+      <button class="mf-btn ghost sm" id="btnAdminCancelEditSip" style="display:none">Cancel edit</button>
+    </div>
     <div id="adminSipStatus" style="margin-top:8px"></div>
   </div>`;
 
   // ---- Upload CAS on behalf of user ----
   html += `<div class="mf-card">
-    <h2 style="font-size:14px;margin:0 0 4px">3 &middot; Upload CAS holdings for ${esc(sel.name||sel.email)}</h2>
+    <h2 style="font-size:14px;margin:0 0 4px">4 &middot; Upload CAS holdings for ${esc(sel.name||sel.email)}</h2>
     <div class="mf-sub" style="margin-bottom:8px">Upload their Consolidated Account Statement PDF from MF Central/CAMS/KFintech and it'll auto-fill the rows below — check them over, then confirm the upload. You can also add or edit rows by hand.</div>
     <div class="mf-row" style="align-items:flex-end">
       <div class="mf-field" style="min-width:220px"><label>CAS PDF file</label><input type="file" id="casPdfFile" accept="application/pdf"></div>
@@ -630,7 +655,7 @@ async function renderAdvisor(){
 
   // ---- Change password / block ----
   html += `<div class="mf-card">
-    <h2 style="font-size:14px;margin:0 0 10px">4 &middot; Account controls for ${esc(sel.name||sel.email)}</h2>
+    <h2 style="font-size:14px;margin:0 0 10px">5 &middot; Account controls for ${esc(sel.name||sel.email)}</h2>
     <div class="mf-row" style="align-items:flex-end">
       <div class="mf-field" style="min-width:200px"><label>New password</label><input id="admin-new-pw" type="password" placeholder="min 6 characters"></div>
       <button class="mf-btn ghost sm" id="btnAdminChangePw" style="margin-bottom:12px">Change password</button>
@@ -644,7 +669,7 @@ async function renderAdvisor(){
 
   // ---- Broadcast message ----
   html += `<div class="mf-card">
-    <h2 style="font-size:14px;margin:0 0 10px">5 &middot; Post a banner message</h2>
+    <h2 style="font-size:14px;margin:0 0 10px">6 &middot; Post a banner message</h2>
     <div class="mf-row">
       <div class="mf-field" style="min-width:220px"><label>Send to</label>
         <select id="broadcast-target"><option value="ALL">All investors</option>${clients.map(cl=>`<option value="${esc(cl.email)}">${esc(cl.name||cl.email)}</option>`).join('')}</select></div>
@@ -919,21 +944,73 @@ function wireAdminConsoleHandlers(sel){
     const amount = document.getElementById('admin-sip-amount').value;
     const start = document.getElementById('admin-sip-start').value;
     if(!fund || !amount || !start){ statusBox.innerHTML = `<div class="notice warn" style="margin:0">Fund name, amount and start date are required.</div>`; return; }
+    const editingId = document.getElementById('admin-sip-editing-id').value;
     const sip = {
-      id: uid(), fundName: fund, schemeType: document.getElementById('admin-sip-type').value,
+      id: editingId || uid(), fundName: fund, schemeType: document.getElementById('admin-sip-type').value,
       subCategory: '', frequency: document.getElementById('admin-sip-freq').value, amount: Number(amount), startDate: start,
       nav: Number(document.getElementById('admin-sip-nav').value||0), units: Number(document.getElementById('admin-sip-units').value||0),
       folio: document.getElementById('admin-sip-folio').value.trim(),
       investedTotal: document.getElementById('admin-sip-invested').value ? Number(document.getElementById('admin-sip-invested').value) : null,
       schemeCode: document.getElementById('admin-sip-code').value || null
     };
+    btnAdminAddSip.disabled = true;
     try {
-      await api('adminAddSip', { adminEmail: currentUser.email, adminPassword: currentUser.password, targetEmail: sel.email, sip });
-      statusBox.innerHTML = `<div class="notice" style="margin:0"><strong>Added.</strong> This investor's Dashboard will pick it up automatically.</div>`;
-      toast('SIP added for ' + (sel.name||sel.email));
+      if(editingId){
+        await api('adminUpdateSip', { adminEmail: currentUser.email, adminPassword: currentUser.password, targetEmail: sel.email, sip });
+        toast('SIP updated for ' + (sel.name||sel.email));
+      } else {
+        await api('adminAddSip', { adminEmail: currentUser.email, adminPassword: currentUser.password, targetEmail: sel.email, sip });
+        toast('SIP added for ' + (sel.name||sel.email));
+      }
       await fetchAllClients(true); render();
-    } catch(e){ statusBox.innerHTML = `<div class="notice warn" style="margin:0"><strong>Failed:</strong> ${esc(e.message||'')}</div>`; }
+    } catch(e){ statusBox.innerHTML = `<div class="notice warn" style="margin:0"><strong>Failed:</strong> ${esc(e.message||'')}</div>`; btnAdminAddSip.disabled = false; }
   };
+
+  function resetAdminSipForm(){
+    document.getElementById('admin-sip-editing-id').value = '';
+    ['admin-sip-fund','admin-sip-code','admin-sip-amount','admin-sip-start','admin-sip-nav','admin-sip-units','admin-sip-folio','admin-sip-invested'].forEach(id => { const el = document.getElementById(id); if(el) el.value = ''; });
+    document.getElementById('admin-sip-type').value = 'Equity';
+    document.getElementById('admin-sip-freq').value = 'Monthly';
+    document.getElementById('adminSipFormTitle').textContent = `3 · Add a SIP for ${sel.name||sel.email}`;
+    document.getElementById('btnAdminAddSip').textContent = 'Add SIP for this investor';
+    document.getElementById('btnAdminCancelEditSip').style.display = 'none';
+  }
+
+  document.querySelectorAll('[data-sip-edit]').forEach(btn => {
+    btn.onclick = () => {
+      const sip = (sel.sips||[]).find(s => s.id === btn.dataset.sipEdit);
+      if(!sip) return;
+      document.getElementById('admin-sip-editing-id').value = sip.id;
+      document.getElementById('admin-sip-fund').value = sip.fundName || '';
+      document.getElementById('admin-sip-code').value = sip.schemeCode || '';
+      document.getElementById('admin-sip-type').value = sip.schemeType || 'Equity';
+      document.getElementById('admin-sip-freq').value = sip.frequency || 'Monthly';
+      document.getElementById('admin-sip-amount').value = sip.amount || '';
+      document.getElementById('admin-sip-start').value = sip.startDate ? String(sip.startDate).slice(0,10) : '';
+      document.getElementById('admin-sip-nav').value = sip.nav || '';
+      document.getElementById('admin-sip-units').value = sip.units || '';
+      document.getElementById('admin-sip-folio').value = sip.folio || '';
+      document.getElementById('admin-sip-invested').value = (sip.investedTotal ?? '') === null ? '' : (sip.investedTotal ?? '');
+      document.getElementById('adminSipFormTitle').textContent = `3 · Edit SIP — ${sip.fundName} (${sel.name||sel.email})`;
+      document.getElementById('btnAdminAddSip').textContent = 'Save changes to this SIP';
+      document.getElementById('btnAdminCancelEditSip').style.display = '';
+      document.getElementById('adminSipStatus').innerHTML = '';
+      document.getElementById('admin-sip-fund').scrollIntoView({ behavior:'smooth', block:'center' });
+    };
+  });
+  document.querySelectorAll('[data-sip-del]').forEach(btn => {
+    btn.onclick = async () => {
+      if(!confirm(`Remove this SIP for ${sel.name||sel.email}? This cannot be undone.`)) return;
+      btn.disabled = true;
+      try {
+        await api('adminDeleteSip', { adminEmail: currentUser.email, adminPassword: currentUser.password, targetEmail: sel.email, sipId: btn.dataset.sipDel });
+        toast('SIP removed');
+        await fetchAllClients(true); render();
+      } catch(e){ toast('Could not remove: ' + (e.message||'')); btn.disabled = false; }
+    };
+  });
+  const btnAdminCancelEditSip = document.getElementById('btnAdminCancelEditSip');
+  if(btnAdminCancelEditSip) btnAdminCancelEditSip.onclick = () => { resetAdminSipForm(); document.getElementById('adminSipStatus').innerHTML = ''; };
 
   const btnUploadCas = document.getElementById('btnUploadCas');
   if(btnUploadCas) btnUploadCas.onclick = async () => {

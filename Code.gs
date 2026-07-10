@@ -19,7 +19,7 @@
 // always confirm the deployed Web App is actually running what you just pasted — "Unknown
 // action" errors almost always mean you edited Code.gs but didn't create a NEW deployment
 // version (Deploy > Manage deployments > pencil icon > Version: New version > Deploy).
-const SCRIPT_VERSION = 'v7-2026-07-10';
+const SCRIPT_VERSION = 'v7.1-2026-07-10';
 
 function doPost(e) {
   let result;
@@ -43,6 +43,8 @@ function doPost(e) {
     else if (action === 'uploadCas') result = uploadOwnCas(body);
     // ---- super-user / admin actions ----
     else if (action === 'adminAddSip') result = adminAddSip(body);
+    else if (action === 'adminUpdateSip') result = adminUpdateSip(body);
+    else if (action === 'adminDeleteSip') result = adminDeleteSip(body);
     else if (action === 'adminUploadCas') result = adminUploadCas(body);
     else if (action === 'adminChangePassword') result = adminChangePassword(body);
     else if (action === 'adminSetBlocked') result = adminSetBlocked(body);
@@ -364,6 +366,37 @@ function adminAddSip(body) {
   const sips = existing.data[7] ? JSON.parse(existing.data[7]) : [];
   sips.push(body.sip);
   sheet.getRange(existing.row, 8).setValue(JSON.stringify(sips));
+  sheet.getRange(existing.row, 9).setValue(new Date());
+  return { ok: true };
+}
+
+/** Super-user: update the full details of an investor's existing SIP (matched by body.sip.id). */
+function adminUpdateSip(body) {
+  const admin = requireAdmin(body.adminEmail, body.adminPassword);
+  if (!admin.ok) return admin;
+  const sheet = getClientsSheet();
+  const existing = clientRowFor(sheet, body.targetEmail);
+  if (!existing) return { ok: false, error: 'No such investor account' };
+  const sips = existing.data[7] ? JSON.parse(existing.data[7]) : [];
+  const idx = sips.findIndex(s => s.id === (body.sip || {}).id);
+  if (idx === -1) return { ok: false, error: 'SIP not found — it may have already been changed elsewhere. Refresh and try again.' };
+  sips[idx] = body.sip;
+  sheet.getRange(existing.row, 8).setValue(JSON.stringify(sips));
+  sheet.getRange(existing.row, 9).setValue(new Date());
+  return { ok: true };
+}
+
+/** Super-user: delete one of an investor's SIPs (matched by body.sipId). */
+function adminDeleteSip(body) {
+  const admin = requireAdmin(body.adminEmail, body.adminPassword);
+  if (!admin.ok) return admin;
+  const sheet = getClientsSheet();
+  const existing = clientRowFor(sheet, body.targetEmail);
+  if (!existing) return { ok: false, error: 'No such investor account' };
+  const sips = existing.data[7] ? JSON.parse(existing.data[7]) : [];
+  const next = sips.filter(s => s.id !== body.sipId);
+  if (next.length === sips.length) return { ok: false, error: 'SIP not found — it may have already been removed. Refresh and try again.' };
+  sheet.getRange(existing.row, 8).setValue(JSON.stringify(next));
   sheet.getRange(existing.row, 9).setValue(new Date());
   return { ok: true };
 }
